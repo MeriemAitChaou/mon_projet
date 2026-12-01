@@ -4,12 +4,11 @@ pipeline {
 
     stages {
 
-        stage('Clonage') {
-            steps {
-                git credentialsId: 'github-token',
-                    url: 'https://github.com/MeriemAitChaou/mon_projet.git'
-            }
-        }
+       stage('Clonage') {
+    steps {
+        checkout scm
+    }
+}
 
         stage('Setup') {
             steps {
