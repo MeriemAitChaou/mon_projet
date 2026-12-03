@@ -24,7 +24,7 @@ pipeline {
 
         stage('Tests unitaires') {
             steps {
-                sh 'venv/bin/pytest tests/'
+                sh 'PYTHONPATH="$WORKSPACE" venv/bin/python -m pytest -q tests/'
             }
         }
 
@@ -44,53 +44,21 @@ pipeline {
             steps {
                 sh '''
                     docker build -t mon_app:latest .
-                    /usr/bin/trivy image mon_app:latest
+                    trivy image mon_app:latest
                 '''
             }
         }
 
         stage('DAST - OWASP ZAP') {
             steps {
-                script {
-                    def zapStatus = sh(
-                        returnStatus: true,
-                        script: '''
-                            set -eu
-
-                            venv/bin/python src/app.py > flask.log 2>&1 &
-                            APP_PID=$!
-
-                            trap 'kill $APP_PID 2>/dev/null || true' EXIT
-
-                            READY=0
-
-                            for i in $(seq 1 30); do
-                                if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
-                                    READY=1
-                                    break
-                                fi
-                                sleep 1
-                            done
-
-                            if [ "$READY" -ne 1 ]; then
-                                cat flask.log
-                                exit 3
-                            fi
-
-                            docker run --rm --network host \
-                                ghcr.io/zaproxy/zaproxy:stable \
-                                zap-baseline.py \
-                                -t http://127.0.0.1:5000 -I
-                        '''
-                    )
-
-                    if (zapStatus == 3) {
-                        error('OWASP ZAP execution failed')
-                    } else if (zapStatus != 0) {
-                        currentBuild.result = 'UNSTABLE'
-                        echo "ZAP detected security findings. Exit code: ${zapStatus}"
-                    }
-                }
+                sh '''
+                    python3 -m pip install flask
+                    venv/bin/python src/app.py &
+                    APP_PID=$!
+                    sleep 5
+                    zap-baseline.py -t http://localhost:5000
+                    kill $APP_PID || true
+                '''
             }
         }
 
@@ -102,20 +70,16 @@ pipeline {
     }
 
     post {
-        always {
-            sh 'rm -rf venv || true'
-        }
-
         success {
-            echo 'Pipeline DevSecOps terminé avec succès'
-        }
-
-        unstable {
-            echo 'Pipeline terminé avec des alertes de sécurité'
+            echo 'Pipeline DevSecOps réussi'
         }
 
         failure {
             echo 'Pipeline échoué - vérifier les logs'
+        }
+
+        always {
+            echo 'Fin du Pipeline DevSecOps'
         }
     }
 }
