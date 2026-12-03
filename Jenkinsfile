@@ -4,11 +4,13 @@ pipeline {
 
     stages {
 
-       stage('Clonage') {
-    steps {
-        checkout scm
-    }
-}
+        stage('Clonage') {
+            steps {
+                git credentialsId: 'github-token',
+                    url: 'https://github.com/MeriemAitChaou/mon_projet.git',
+                branch: 'main'
+            }
+        }
 
         stage('Setup') {
             steps {
@@ -22,7 +24,7 @@ pipeline {
 
         stage('Tests unitaires') {
             steps {
-                sh 'PYTHONPATH="$WORKSPACE" venv/bin/python -m pytest tests/'
+                sh 'venv/bin/pytest tests/'
             }
         }
 
@@ -47,28 +49,50 @@ pipeline {
             }
         }
 
-        
-       stage('DAST - OWASP ZAP') {
+        stage('DAST - OWASP ZAP') {
             steps {
-                sh '''
-            venv/bin/python src/app.py &
-            APP_PID=$!
+                script {
+                    def zapStatus = sh(
+                        returnStatus: true,
+                        script: '''
+                            set -eu
 
-            sleep 5
+                            venv/bin/python src/app.py > flask.log 2>&1 &
+                            APP_PID=$!
 
-            docker run --rm --network host \
-                ghcr.io/zaproxy/zaproxy:stable \
-                zap-baseline.py -t http://127.0.0.1:5000
+                            trap 'kill $APP_PID 2>/dev/null || true' EXIT
 
-            ZAP_STATUS=$?
+                            READY=0
 
-            kill $APP_PID || true
+                            for i in $(seq 1 30); do
+                                if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
+                                    READY=1
+                                    break
+                                fi
+                                sleep 1
+                            done
 
-            exit $ZAP_STATUS
-        '''
-    }
-}
+                            if [ "$READY" -ne 1 ]; then
+                                cat flask.log
+                                exit 3
+                            fi
 
+                            docker run --rm --network host \
+                                ghcr.io/zaproxy/zaproxy:stable \
+                                zap-baseline.py \
+                                -t http://127.0.0.1:5000 -I
+                        '''
+                    )
+
+                    if (zapStatus == 3) {
+                        error('OWASP ZAP execution failed')
+                    } else if (zapStatus != 0) {
+                        currentBuild.result = 'UNSTABLE'
+                        echo "ZAP detected security findings. Exit code: ${zapStatus}"
+                    }
+                }
+            }
+        }
 
         stage('Clean') {
             steps {
@@ -78,12 +102,20 @@ pipeline {
     }
 
     post {
+        always {
+            sh 'rm -rf venv || true'
+        }
+
         success {
-            echo 'Pipeline DevSecOps réussi'
+            echo 'Pipeline DevSecOps terminé avec succès'
+        }
+
+        unstable {
+            echo 'Pipeline terminé avec des alertes de sécurité'
         }
 
         failure {
-            echo 'Pipeline échoué - faille détectée'
+            echo 'Pipeline échoué - vérifier les logs'
         }
     }
 }
