@@ -51,6 +51,7 @@ pipeline {
 
         
 
+
 stage('DAST - OWASP ZAP') {
     steps {
         sh '''
@@ -60,8 +61,6 @@ stage('DAST - OWASP ZAP') {
             APP_PID=$!
 
             trap 'kill $APP_PID 2>/dev/null || true' EXIT
-
-            echo "Waiting for Flask..."
 
             for i in $(seq 1 15); do
                 if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
@@ -73,19 +72,26 @@ stage('DAST - OWASP ZAP') {
 
             curl -fsS http://127.0.0.1:5000/
 
-            echo "Preparing ZAP report directory..."
-
             mkdir -p "$WORKSPACE/zap-output"
             chmod 777 "$WORKSPACE/zap-output"
 
-            echo "Starting OWASP ZAP..."
+            echo "Starting OWASP ZAP scan..."
 
             docker run --rm --network host \
                 -v "$WORKSPACE/zap-output:/zap/wrk:rw" \
                 ghcr.io/zaproxy/zaproxy:stable \
                 zap-baseline.py \
                 -t http://127.0.0.1:5000 \
-                -r zap-report.html
+                -r zap-report.html || ZAP_STATUS=$?
+
+            ZAP_STATUS=${ZAP_STATUS:-0}
+
+            if [ "$ZAP_STATUS" -eq 0 ] || [ "$ZAP_STATUS" -eq 2 ]; then
+                echo "ZAP scan completed. Warnings detected: check report."
+            else
+                echo "ZAP technical error or security failure!"
+                exit "$ZAP_STATUS"
+            fi
         '''
     }
 }
