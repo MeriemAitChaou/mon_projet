@@ -49,18 +49,41 @@ pipeline {
             }
         }
 
-        stage('DAST - OWASP ZAP') {
-            steps {
-                sh '''
-                    python3 -m pip install flask
-                    venv/bin/python src/app.py &
-                    APP_PID=$!
-                    sleep 5
-                    zap-baseline.py -t http://localhost:5000
-                    kill $APP_PID || true
-                '''
-            }
-        }
+        
+stage('DAST - OWASP ZAP') {
+    steps {
+        sh '''
+            echo "Starting Flask application..."
+
+            venv/bin/python src/app.py > app.log 2>&1 &
+            APP_PID=$!
+
+            trap 'kill $APP_PID 2>/dev/null || true' EXIT
+
+            echo "Waiting for application..."
+
+            for i in $(seq 1 15); do
+                if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
+                    echo "Application is running!"
+                    break
+                fi
+                sleep 1
+            done
+
+            curl -fsS http://127.0.0.1:5000/
+
+            echo "Starting OWASP ZAP scan..."
+
+            docker run --rm --network host \
+                -v "$WORKSPACE:/zap/wrk:rw" \
+                ghcr.io/zaproxy/zaproxy:stable \
+                zap-baseline.py \
+                -t http://127.0.0.1:5000 \
+                -r zap-report.html
+        '''
+    }
+}
+
 
         stage('Clean') {
             steps {
