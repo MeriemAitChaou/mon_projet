@@ -50,6 +50,7 @@ pipeline {
         }
 
         
+
 stage('DAST - OWASP ZAP') {
     steps {
         sh '''
@@ -60,11 +61,11 @@ stage('DAST - OWASP ZAP') {
 
             trap 'kill $APP_PID 2>/dev/null || true' EXIT
 
-            echo "Waiting for application..."
+            echo "Waiting for Flask..."
 
             for i in $(seq 1 15); do
                 if curl -fsS http://127.0.0.1:5000/ >/dev/null; then
-                    echo "Application is running!"
+                    echo "Flask is running!"
                     break
                 fi
                 sleep 1
@@ -72,10 +73,15 @@ stage('DAST - OWASP ZAP') {
 
             curl -fsS http://127.0.0.1:5000/
 
-            echo "Starting OWASP ZAP scan..."
+            echo "Preparing ZAP report directory..."
+
+            mkdir -p "$WORKSPACE/zap-output"
+            chmod 777 "$WORKSPACE/zap-output"
+
+            echo "Starting OWASP ZAP..."
 
             docker run --rm --network host \
-                -v "$WORKSPACE:/zap/wrk:rw" \
+                -v "$WORKSPACE/zap-output:/zap/wrk:rw" \
                 ghcr.io/zaproxy/zaproxy:stable \
                 zap-baseline.py \
                 -t http://127.0.0.1:5000 \
@@ -83,6 +89,7 @@ stage('DAST - OWASP ZAP') {
         '''
     }
 }
+
 
 
         stage('Clean') {
