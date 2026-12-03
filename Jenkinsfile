@@ -22,7 +22,7 @@ pipeline {
 
         stage('Tests unitaires') {
             steps {
-                sh 'venv/bin/pytest tests/'
+                sh 'PYTHONPATH="$WORKSPACE" venv/bin/python -m pytest tests/'
             }
         }
 
