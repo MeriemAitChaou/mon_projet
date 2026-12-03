@@ -42,7 +42,7 @@ pipeline {
             steps {
                 sh '''
                     docker build -t mon_app:latest .
-                    trivy image mon_app:latest
+                    /usr/bin/trivy image mon_app:latest
                 '''
             }
         }
